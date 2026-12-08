@@ -10,9 +10,11 @@ Um lakehouse reúne o armazenamento de arquivos e a organização dos dados em t
 
 ## Como funciona
 
-Acompanhe uma cotação da esquerda para a direita. Abra cada etapa abaixo para ver o que acontece com os dados.
+Siga as setas para ver como a cotação chega à Raw, é preparada na Silver e fica disponível para consulta.
 
-![Da cotação à consulta em quatro etapas. O Python recebe o arquivo e o MinIO guarda uma cópia. O Spark preserva os registros na Raw e prepara os dados na Silver. O Trino permite consultar as cotações em SQL.](docs/fluxo-ptax.png)
+![Fluxo da PTAX. O Python recebe a cotação, o Spark grava as tabelas Raw e Silver no MinIO e o Trino consulta o resultado.](docs/fluxo-ptax.png)
+
+[Fonte editável do diagrama em Mermaid](docs/fluxo-ptax.mmd)
 
 <details>
 <summary>1. O que acontece quando o arquivo chega?</summary>

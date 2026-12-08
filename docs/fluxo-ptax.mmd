@@ -1,0 +1,44 @@
+---
+config:
+  theme: base
+  themeCSS: '.nodeLabel, .edgeLabel, .cluster-label { font-family: Arial, sans-serif !important; font-weight: 600; }'
+  themeVariables:
+    fontFamily: Arial
+    fontSize: '20px'
+    lineColor: '#52687e'
+    textColor: '#152c42'
+    clusterBkg: '#eaf1f6'
+    clusterBorder: '#92adc0'
+    titleColor: '#19354b'
+    edgeLabelBackground: '#f8fafc'
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 26
+    rankSpacing: 23
+    padding: 14
+    diagramPadding: 20
+---
+flowchart LR
+    accTitle: O caminho da PTAX
+    accDescr: A amostra é recebida pelo Python. O Spark grava a Raw e prepara a Silver no MinIO. O Trino consulta a Silver com SQL.
+
+    B("Receber a PTAX<br/>Python")
+    B -->|Spark| C
+    D --> E("Consultar<br/>Trino")
+
+    subgraph S["Tabelas no MinIO"]
+        C[("Raw<br/>Dados originais")] -->|Spark| D[("Silver<br/>Dados prontos")]
+    end
+
+    classDef origin fill:#e3efff,stroke:#467cb4,stroke-width:2px,color:#102b48
+    classDef collect fill:#f1edff,stroke:#7155b0,stroke-width:2px,color:#33235d
+    classDef storage fill:#f5fbff,stroke:#49809a,stroke-width:2px,color:#10344b
+    classDef clean fill:#e1f6ee,stroke:#3b9274,stroke-width:2px,color:#123d30
+    classDef query fill:#fff2d9,stroke:#a67524,stroke-width:2px,color:#4b310d
+
+    class A origin
+    class B collect
+    class C storage
+    class D clean
+    class E query
