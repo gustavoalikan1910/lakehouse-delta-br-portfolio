@@ -10,9 +10,9 @@ Um lakehouse reúne o armazenamento de arquivos e a organização dos dados em t
 
 ## Como funciona
 
-As setas contínuas mostram o caminho dos dados. As pontilhadas mostram quem agenda o trabalho ou fornece as regras.
+Acompanhe uma cotação da esquerda para a direita. Abra cada etapa abaixo para ver o que acontece com os dados.
 
-![Diagrama da PTAX. A amostra é recebida pelo Python, organizada pelo Spark nas tabelas Raw e Silver e consultada pelo Trino. O Airflow agenda as etapas e o Controle de Cargas fornece as regras.](docs/fluxo-ptax.svg)
+![Da cotação à consulta em quatro etapas. O Python recebe o arquivo e o MinIO guarda uma cópia. O Spark preserva os registros na Raw e prepara os dados na Silver. O Trino permite consultar as cotações em SQL.](docs/fluxo-ptax.png)
 
 <details>
 <summary>1. O que acontece quando o arquivo chega?</summary>
@@ -41,6 +41,8 @@ A tabela **Silver** prepara os dados para consulta. Na PTAX, o Spark usa a data 
 O **Trino** consulta as tabelas usando SQL, a linguagem usada para pedir informações a uma tabela. No guia você copia uma consulta pronta e vê as datas e os valores de compra e venda.
 
 </details>
+
+Quando o fluxo é automatizado, o **Airflow** agenda as etapas e o **Controle de Cargas** informa ao Spark quais arquivos ler e onde guardar as tabelas.
 
 ## Experimente na sua máquina
 
