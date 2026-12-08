@@ -12,29 +12,7 @@ Um lakehouse reúne o armazenamento de arquivos e a organização dos dados em t
 
 As setas contínuas mostram o caminho dos dados. As pontilhadas mostram quem agenda o trabalho ou fornece as regras.
 
-```mermaid
-flowchart TD
-    accTitle: Da cotação à consulta
-    accDescr: Python recebe a amostra, o Spark cria as tabelas Raw e Silver, o MinIO guarda os arquivos e o Trino permite consultar o resultado. Airflow e Controle de Cargas apoiam o processo.
-
-    origem["Origem · Duas cotações de exemplo"] --> coleta["1. Receber os dados<br/>Python guarda uma cópia no MinIO"]
-    coleta --> raw["2. Preservar os registros<br/>Spark grava a tabela Raw"]
-    raw --> silver["3. Preparar os dados<br/>Spark organiza a tabela Silver"]
-    silver --> consulta["4. Consultar<br/>Trino mostra as cotações"]
-
-    agenda["Airflow<br/>Agenda e acompanha o trabalho"] -.-> coleta
-    agenda -.-> raw
-    regras["Controle de Cargas<br/>Informa o que o Spark deve fazer"] -.-> raw
-
-    classDef input fill:#dbeafe,stroke:#2563eb,color:#172554
-    classDef process fill:#ecfdf5,stroke:#059669,color:#022c22
-    classDef output fill:#fef3c7,stroke:#b45309,color:#451a03
-    classDef support fill:#f3e8ff,stroke:#9333ea,color:#3b0764
-    class origem,coleta input
-    class raw,silver process
-    class consulta output
-    class agenda,regras support
-```
+![Diagrama da PTAX. A amostra é recebida pelo Python, organizada pelo Spark nas tabelas Raw e Silver e consultada pelo Trino. O Airflow agenda as etapas e o Controle de Cargas fornece as regras.](docs/fluxo-ptax.svg)
 
 <details>
 <summary>1. O que acontece quando o arquivo chega?</summary>
