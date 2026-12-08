@@ -1,0 +1,19 @@
+services:
+  spark-ptax-pilot:
+    profiles: ["spark-pilot"]
+    build:
+      context: .
+      dockerfile: docker/spark/Dockerfile
+    image: deltalake-eng-dados-spark-runner:pilot
+    user: "1001:1001"
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_TARGET_BUCKET: ${MINIO_TARGET_BUCKET}
+      PTAX_LANDING_PATH: /opt/delta/landing/bcb_ptax
+      SPARK_DRIVER_MEMORY: 4g
+    volumes:
+      - ${AIRFLOW_LANDING_HOST_PATH}:/opt/delta/landing:ro
+    networks:
+      - data_platform

@@ -1,0 +1,328 @@
+name: deltalake-eng-dados
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/airflow/Dockerfile
+  image: deltalake-eng-dados-airflow:latest
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?Defina AIRFLOW_DB_PASSWORD no .env}@airflow-postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?Defina AIRFLOW_FERNET_KEY no .env}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY:?Defina AIRFLOW_API_SECRET_KEY no .env}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?Defina AIRFLOW_JWT_SECRET no .env}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "${AIRFLOW_DAGS_PAUSED_AT_CREATION:-false}"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
+    AIRFLOW__SCHEDULER__CATCHUP_BY_DEFAULT: "false"
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AIRFLOW_ADMIN_USER:-airflow}:admin
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/simple-auth/passwords.json
+    AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-airflow}
+    AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?Defina AIRFLOW_ADMIN_PASSWORD no .env}
+    AIRFLOW_DOCKER_NETWORK: ${AIRFLOW_DOCKER_NETWORK:-deltalake-eng-dados_data_platform}
+    AIRFLOW_LANDING_HOST_PATH: ${AIRFLOW_LANDING_HOST_PATH:?Defina AIRFLOW_LANDING_HOST_PATH no .env}
+    AIRFLOW_SOCCERDATA_CACHE_HOST_PATH: ${AIRFLOW_SOCCERDATA_CACHE_HOST_PATH:?Defina AIRFLOW_SOCCERDATA_CACHE_HOST_PATH no .env}
+    PYTHON_RUNNER_UID: ${PYTHON_RUNNER_UID:-1000}
+    PYTHON_RUNNER_GID: ${PYTHON_RUNNER_GID:-1000}
+    MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Defina MINIO_ROOT_USER no .env}
+    MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Defina MINIO_ROOT_PASSWORD no .env}
+    MINIO_BUCKETS: ${MINIO_BUCKETS:-eng-dev,eng-prd}
+    MINIO_TARGET_BUCKET: ${MINIO_TARGET_BUCKET:-eng-dev}
+    MINIO_LANDING_PREFIX: ${MINIO_LANDING_PREFIX:-landing/}
+    LOAD_CONTROL_API_URL: http://load-control-api:8010
+    FIPE_API_TOKEN: ${FIPE_API_TOKEN:-}
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags:ro
+    - airflow_logs:/opt/airflow/logs
+    - airflow_simple_auth:/opt/airflow/simple-auth
+  depends_on:
+    airflow-postgres:
+      condition: service_healthy
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  networks:
+    - data_platform
+
+services:
+  minio:
+    image: lakehouse-delta-br-minio:2025-10-15
+    build:
+      context: .
+      dockerfile: docker/minio/Dockerfile
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Defina MINIO_ROOT_USER no .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Defina MINIO_ROOT_PASSWORD no .env}
+    ports:
+      - "${MINIO_BIND_ADDRESS:-127.0.0.1}:9000:9000"
+      - "${MINIO_BIND_ADDRESS:-127.0.0.1}:9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  minio-init:
+    build:
+      context: .
+      dockerfile: docker/python/Dockerfile
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Defina MINIO_ROOT_USER no .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Defina MINIO_ROOT_PASSWORD no .env}
+      MINIO_BUCKETS: ${MINIO_BUCKETS:-eng-dev,eng-prd}
+      MINIO_LANDING_PREFIX: ${MINIO_LANDING_PREFIX:-landing/}
+    command: ["python", "-m", "ingestion.bootstrap.minio"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+  python-runner:
+    image: deltalake-eng-dados-python-runner:latest
+    build:
+      context: .
+      dockerfile: docker/python/Dockerfile
+    user: "${PYTHON_RUNNER_UID:-1000}:${PYTHON_RUNNER_GID:-1000}"
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Defina MINIO_ROOT_USER no .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Defina MINIO_ROOT_PASSWORD no .env}
+      MINIO_BUCKETS: ${MINIO_BUCKETS:-eng-dev,eng-prd}
+      MINIO_TARGET_BUCKET: ${MINIO_TARGET_BUCKET:-eng-dev}
+      MINIO_LANDING_PREFIX: ${MINIO_LANDING_PREFIX:-landing/}
+      LANDING_PATH: /app/landing
+      LOAD_CONTROL_API_URL: http://load-control-api:8010
+      SOCCERDATA_DIR: /app/soccerdata
+      SOCCERDATA_BROWSER_PATH: /usr/bin/chromium
+    command: ["python", "--version"]
+    working_dir: /tmp
+    volumes:
+      - ./data/landing:/app/landing
+      - ./data/soccerdata:/app/soccerdata
+    depends_on:
+      minio:
+        condition: service_healthy
+    profiles:
+      - jobs
+    restart: "no"
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+  airflow-postgres:
+    image: postgres:16.10
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?Defina AIRFLOW_DB_PASSWORD no .env}
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+  airflow-init:
+    <<: *airflow-common
+    command:
+      - bash
+      - -c
+      - >-
+        airflow db migrate &&
+        umask 077 &&
+        python -c 'import json, os; print(json.dumps({os.environ["AIRFLOW_ADMIN_USER"]: os.environ["AIRFLOW_ADMIN_PASSWORD"]}))' >
+        /opt/airflow/simple-auth/passwords.json
+    restart: "no"
+
+  airflow-api-server:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "${AIRFLOW_BIND_ADDRESS:-127.0.0.1}:8080:8080"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - airflow_logs:/opt/airflow/logs
+      - airflow_simple_auth:/opt/airflow/simple-auth
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:?Defina DOCKER_GID no .env}"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  load-control-postgres:
+    image: postgres:16.10
+    environment:
+      POSTGRES_DB: load_control
+      POSTGRES_USER: load_control
+      POSTGRES_PASSWORD: ${LOAD_CONTROL_DB_PASSWORD:?Defina LOAD_CONTROL_DB_PASSWORD no .env}
+    volumes:
+      - load_control_postgres_data:/var/lib/postgresql/data
+      - ./docker/load-control-postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U load_control -d load_control"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+  load-control-api:
+    build:
+      context: .
+      dockerfile: docker/load-control-api/Dockerfile
+    image: deltalake-eng-dados-load-control-api:latest
+    environment:
+      LOAD_CONTROL_DATABASE_URL: postgresql://load_control:${LOAD_CONTROL_DB_PASSWORD:?Defina LOAD_CONTROL_DB_PASSWORD no .env}@load-control-postgres:5432/load_control
+    ports:
+      - "${LOAD_CONTROL_API_BIND_ADDRESS:-127.0.0.1}:8010:8010"
+    depends_on:
+      load-control-postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+  hive-metastore-postgres:
+    image: postgres:16.10
+    environment:
+      POSTGRES_DB: hive_metastore
+      POSTGRES_USER: hive
+      POSTGRES_PASSWORD: ${HIVE_METASTORE_DB_PASSWORD:?Defina HIVE_METASTORE_DB_PASSWORD no .env}
+    volumes:
+      - hive_metastore_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hive -d hive_metastore"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+  hive-metastore:
+    build:
+      context: .
+      dockerfile: docker/hive-metastore/Dockerfile
+    image: deltalake-eng-dados-hive-metastore:4.2.1
+    environment:
+      DB_DRIVER: postgres
+      SCHEMA_COMMAND: initSchema
+      HIVE_CUSTOM_CONF_DIR: /hive_custom_conf
+      HADOOP_CLASSPATH: /opt/hadoop/share/hadoop/tools/lib/*
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Defina MINIO_ROOT_USER no .env}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Defina MINIO_ROOT_PASSWORD no .env}
+      SERVICE_OPTS: >-
+        -Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver
+        -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://hive-metastore-postgres:5432/hive_metastore
+        -Djavax.jdo.option.ConnectionUserName=hive
+        -Djavax.jdo.option.ConnectionPassword=${HIVE_METASTORE_DB_PASSWORD:?Defina HIVE_METASTORE_DB_PASSWORD no .env}
+    volumes:
+      - ./docker/hive-metastore/conf:/hive_custom_conf:ro
+    depends_on:
+      hive-metastore-postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+  trino:
+    image: trinodb/trino:483
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/v1/info/state | grep -q ACTIVE"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    ports:
+      - "${TRINO_BIND_ADDRESS:-127.0.0.1}:8081:8080"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Defina MINIO_ROOT_USER no .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Defina MINIO_ROOT_PASSWORD no .env}
+    volumes:
+      - ./docker/trino/config.properties:/etc/trino/config.properties:ro
+      - ./docker/trino/node.properties:/etc/trino/node.properties:ro
+      - ./docker/trino/access-control.properties:/etc/trino/access-control.properties:ro
+      - ./docker/trino/access-control.json:/etc/trino/access-control.json:ro
+      - ./docker/trino/catalog:/etc/trino/catalog:ro
+      - trino_data:/data/trino
+    depends_on:
+      hive-metastore:
+        condition: service_started
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - data_platform
+
+volumes:
+  minio_data:
+  airflow_postgres_data:
+  airflow_logs:
+  airflow_simple_auth:
+  load_control_postgres_data:
+  hive_metastore_postgres_data:
+  trino_data:
+
+networks:
+  data_platform:
+    driver: bridge

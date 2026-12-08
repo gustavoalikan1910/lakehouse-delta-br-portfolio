@@ -1,0 +1,17 @@
+.git
+.env
+.venv
+__pycache__
+*.py[cod]
+data
+tests
+!tests/
+tests/*
+!tests/fipe_transform_fixture_check.py
+!tests/fixtures/
+!tests/fixtures/**
+.env.*
+*.pem
+*.key
+*.ppk
+tmp

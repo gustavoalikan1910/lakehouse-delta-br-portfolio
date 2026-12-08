@@ -1,0 +1,2 @@
+boto3>=1.40,<2
+soccerdata==1.9.1

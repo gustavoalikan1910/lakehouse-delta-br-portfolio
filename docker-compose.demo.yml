@@ -1,0 +1,44 @@
+services:
+  airflow-postgres:
+    profiles: ["orchestration"]
+
+  airflow-init:
+    profiles: ["orchestration"]
+
+  airflow-api-server:
+    profiles: ["orchestration"]
+
+  airflow-scheduler:
+    profiles: ["orchestration"]
+
+  airflow-dag-processor:
+    profiles: ["orchestration"]
+  minio-init:
+    build:
+      target: ptax
+
+  python-runner:
+    image: deltalake-ptax-demo-python
+    build:
+      target: ptax
+    user: "10001:10001"
+    volumes: !override
+      - demo_landing:/app/landing
+      - ./demo/ptax.json:/demo/ptax.json:ro
+
+  spark-ptax-pilot:
+    command: ["load_control_dispatcher.py"]
+    environment:
+      LOAD_CONTROL_API_URL: http://load-control-api:8010
+      LANDING_ROOT: /opt/delta/landing
+    volumes:
+      - demo_landing:/opt/delta/landing:ro
+      - demo_spark_cache:/tmp/.ivy2
+
+  load-control-postgres:
+    volumes:
+      - ./demo/ptax.sql:/demo/ptax.sql:ro
+
+volumes:
+  demo_landing:
+  demo_spark_cache:

@@ -1,0 +1,28 @@
+{
+  "catalogs": [
+    {"user":"gustavo","catalog":".*","allow":"all"},
+    {"user":"load_control_pipeline","catalog":"lakehouse","allow":"all"},
+    {"user":"lakehouse_reader","catalog":"lakehouse","allow":"read-only"},
+    {"user":".*","catalog":".*","allow":"none"}
+  ],
+  "schemas": [
+    {"user":"gustavo","catalog":".*","schema":".*","owner":true},
+    {"user":"load_control_pipeline","catalog":"lakehouse","schema":"(raw|silver)_[A-Za-z0-9_]+","owner":true},
+    {"user":".*","catalog":".*","schema":".*","owner":false}
+  ],
+  "tables": [
+    {"user":"gustavo","catalog":".*","schema":".*","table":".*","privileges":["SELECT","INSERT","DELETE","UPDATE","OWNERSHIP","GRANT_SELECT"]},
+    {"user":"load_control_pipeline","catalog":"lakehouse","schema":"(raw|silver)_[A-Za-z0-9_]+","table":".*","privileges":["SELECT","OWNERSHIP"]},
+    {"user":"lakehouse_reader","catalog":"lakehouse","schema":"(raw|silver)_[A-Za-z0-9_]+","table":".*","privileges":["SELECT"]},
+    {"user":".*","catalog":".*","schema":".*","table":".*","privileges":[]}
+  ],
+  "functions": [
+    {"user":"gustavo","catalog":".*","schema":".*","function":".*","privileges":["EXECUTE","GRANT_EXECUTE","OWNERSHIP"]},
+    {"user":".*","catalog":".*","schema":".*","function":".*","privileges":[]}
+  ],
+  "procedures": [
+    {"user":"gustavo","catalog":".*","schema":".*","procedure":".*","privileges":["EXECUTE","GRANT_EXECUTE"]},
+    {"user":"load_control_pipeline","catalog":"lakehouse","schema":"system","procedure":"register_table","privileges":["EXECUTE"]},
+    {"user":".*","catalog":".*","schema":".*","procedure":".*","privileges":[]}
+  ]
+}
