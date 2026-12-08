@@ -12,7 +12,7 @@ Um lakehouse reúne o armazenamento de arquivos e a organização dos dados em t
 
 Siga as setas para ver como a cotação chega à Raw, é preparada na Silver e fica disponível para consulta.
 
-![Fluxo da PTAX. O Python recebe a cotação, o Spark grava as tabelas Raw e Silver no MinIO e o Trino consulta o resultado.](docs/fluxo-ptax.png)
+![Fluxo da PTAX. O Python recebe a cotação, o Spark grava as tabelas Raw e Silver no MinIO e o Trino consulta o resultado.](docs/fluxo-ptax-diagram-maker.png)
 
 [Fonte editável do diagrama em Mermaid](docs/fluxo-ptax.mmd)
 
