@@ -1,52 +1,174 @@
-# Execute a plataforma localmente
+# Instale e rode sua primeira consulta
 
-## Demonstração PTAX
+Você vai carregar duas cotações fictícias da PTAX, preparar os dados e consultá-los no Trino. A PTAX é uma taxa de câmbio de referência do Banco Central. O exercício usa uma amostra incluída no projeto e roda no seu computador.
 
-Use Git e Docker Compose v2.24.4 ou mais recente com contêineres Linux. No macOS e Windows, use Docker Desktop. No Linux, use Docker Engine com o plugin Compose. Reserve pelo menos 8 GB de memória para o Docker e espaço para as imagens e as dependências baixadas no primeiro build. Máquinas Intel, AMD e ARM dependem da disponibilidade de todas as imagens para a arquitetura usada.
+## 1. Prepare o computador
 
-No Windows, clone em um caminho curto, como `C:\src\deltalake`, com `git -c core.longpaths=true clone <endereço-do-repositório> C:\src\deltalake`. Os testes da FIPE usam arquivos com partições aninhadas.
+- **Instale o Git** para baixar uma cópia do projeto. Feche e reabra o terminal depois da instalação. [Instalação do Git](https://git-scm.com/install/)
+- **Instale o Docker.** No Windows e no macOS, instale e abra o Docker Desktop. No Linux, use o Docker Engine com o plugin Docker Compose. O Compose inicia os serviços do projeto em conjunto. [Instalação do Docker](https://docs.docker.com/get-started/get-docker/)
+- **Separe recursos para a primeira execução.** Use Docker Compose 2.24.4 ou mais recente, contêineres Linux e pelo menos 8 GB de memória disponíveis para o Docker. Tenha espaço para os downloads e mantenha a internet ligada. A primeira execução pode levar vários minutos.
 
-A demonstração foi validada no Windows com Docker Desktop, contêineres Linux em x86-64 e Docker Compose 5.7.0.
+Abra o **PowerShell** no Windows ou o **Terminal** no macOS e no Linux. Nas instruções abaixo, copie um bloco por vez e pressione **Enter**. Quando aparecer uma versão para cada sistema, use a do seu.
 
-### 1. Configure o ambiente
+```text
+git --version
+docker compose version
+docker info
+```
 
-Use os comandos a partir da raiz do repositório. Em Bash, rode `cp .env.demo.example .env.demo`. No PowerShell, rode `Copy-Item .env.demo.example .env.demo`.
+Os dois primeiros comandos mostram as versões instaladas. O último confirma a conexão com o serviço do Docker. Se ele informar que o serviço está indisponível, abra o Docker Desktop ou inicie o Docker Engine e tente de novo.
 
-Abra `.env.demo` e preencha `MINIO_ROOT_PASSWORD` com uma senha aleatória de pelo menos 16 caracteres alfanuméricos. Esse arquivo fica fora do Git. A demonstração usa a mesma senha descartável para os bancos internos e para o MinIO. As portas são vinculadas a `127.0.0.1` e o projeto Compose tem nome próprio, `ptax-demo`. Execute em uma máquina com as portas 8010, 8081, 9000 e 9001 livres.
+> A demonstração foi testada no Windows com Docker Desktop, contêineres Linux em x86-64 e Docker Compose 5.7.0. O guia inclui os comandos para macOS e Linux. Em máquinas ARM, o funcionamento depende de as imagens oferecerem suporte a essa arquitetura.
 
-### 2. Suba os serviços e cadastre a tabela
+## 2. Baixe o projeto
+
+No terminal, entre na pasta em que você costuma guardar seus projetos. Os comandos criam uma subpasta chamada `lakehouse` e entram nela. No Windows, use uma pasta principal com caminho curto para evitar problemas com nomes de arquivos longos.
+
+```sh
+git -c core.longpaths=true clone --config core.longpaths=true https://github.com/gustavoalikan1910/lakehouse-delta-br-portfolio.git lakehouse
+cd lakehouse
+```
+
+Use esse mesmo terminal dentro da pasta `lakehouse` para todos os passos seguintes. Para conferir onde está, execute `Get-Location` no PowerShell ou `pwd` no macOS e no Linux.
+
+## 3. Crie a configuração local
+
+Crie uma cópia do arquivo de exemplo. O novo arquivo guarda a configuração usada apenas no seu computador.
+
+**Windows, no PowerShell**
+
+```powershell
+Copy-Item .env.demo.example .env.demo
+notepad .env.demo
+```
+
+**macOS e Linux, no Terminal**
+
+```sh
+cp .env.demo.example .env.demo
+```
+
+No macOS ou Linux, abra o arquivo `.env.demo` em um editor de texto. O ponto no começo do nome indica um arquivo oculto. Se preferir e tiver o editor instalado, execute `nano .env.demo` no terminal. No Windows, o comando anterior já abre o arquivo no Bloco de Notas.
+
+Em `.env.demo`, encontre a linha `MINIO_ROOT_PASSWORD=` e escreva, depois do sinal de igual, uma senha nova com pelo menos 16 letras e números. Salve o arquivo com o nome `.env.demo`. As outras linhas já trazem os valores da demonstração.
+
+Use este comando para conferir a configuração.
 
 ```sh
 docker compose --env-file .env.demo config --quiet
+```
+
+Se estiver tudo certo, o comando volta ao terminal sem imprimir nada.
+
+## 4. Inicie os serviços
+
+O comando abaixo monta o ambiente local e espera os serviços ficarem prontos. Na primeira vez você verá mensagens de download e preparação.
+
+```sh
 docker compose --env-file .env.demo up -d --build --wait --wait-timeout 300 minio load-control-api trino
+```
+
+Quando voltar ao terminal, prepare o espaço onde o MinIO vai guardar os arquivos.
+
+```sh
 docker compose --env-file .env.demo run --rm --no-deps --build minio-init
+```
+
+Em seguida, cadastre a PTAX e diga ao Spark onde ler e gravar os dados.
+
+```sh
 docker compose --env-file .env.demo exec -T load-control-postgres psql -U load_control -d load_control -v ON_ERROR_STOP=1 -f /demo/ptax.sql
 ```
 
-O primeiro build compila o [MinIO Community](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z) a partir de uma revisão fixa do código-fonte. O Spark também baixa bibliotecas Java na primeira execução. `minio-init` é uma tarefa de inicialização e termina com código zero. A documentação da API do cadastro fica em `http://127.0.0.1:8010/docs`. Consulte os objetos em `/api/objects` e as instâncias em `/api/objects/{object_id}/instances`. O console do MinIO fica em `http://127.0.0.1:9001`.
+Na primeira vez, espere ver `INSERT 0 1`, `INSERT 0 2` e `COMMIT`. São um cadastro da PTAX e duas configurações, uma para cada tabela que você vai consultar. Se repetir o comando, `INSERT 0 0` indica que os cadastros já existem.
 
-O banco `load_control` inicializa em um volume próprio. Em uma instalação existente, atualize a configuração com as variáveis `LOAD_CONTROL_*` do arquivo de exemplo. Exporte os cadastros a reaproveitar e importe-os no novo banco antes de ativar as cargas.
+## 5. Carregue e organize as cotações
 
-### 3. Extraia, processe e registre
+**Leia a amostra.** O Python abre o arquivo que acompanha o projeto e guarda uma cópia no MinIO.
 
 ```sh
 docker compose --env-file .env.demo run --rm --no-deps --build python-runner python -m ingestion.sources.bcb.ptax --start-date 2026-08-27 --end-date 2026-08-28 --input-json /demo/ptax.json
+```
+
+Procure por `2 registros` e `Arquivo validado no MinIO` na saída.
+
+**Monte as tabelas.** O Spark cria uma tabela para preservar os registros recebidos, chamada Raw, e outra para os dados preparados para consulta, chamada Silver. A primeira execução baixa bibliotecas adicionais. Aguarde o terminal liberar para o próximo comando.
+
+```sh
 docker compose --env-file .env.demo run --rm --build spark-ptax-pilot
+```
+
+**Disponibilize as tabelas para consulta.** Este comando registra no Trino onde estão as duas tabelas.
+
+```sh
 docker compose --env-file .env.demo run --rm --no-deps python-runner python -m ingestion.local_spark.load_control_trino_register
 ```
 
-A amostra contém duas cotações **fictícias**. A coleta grava a entrada na landing e a copia para `eng-dev/landing/bcb_ptax/` no MinIO. O executor Spark usa a mesma configuração e o mesmo código de processamento usados pelo Airflow. O registro deve listar `lakehouse.raw_bcb.ptax` e `lakehouse.silver_bcb.ptax`.
+O resultado lista `lakehouse.raw_bcb.ptax` e `lakehouse.silver_bcb.ptax`.
 
-Para usar a API do Banco Central, retire `--input-json /demo/ptax.json` e escolha um intervalo de dias úteis diferente da amostra. Cada intervalo produz um arquivo com nome próprio. O checkpoint do Spark acompanha arquivos já processados.
+## 6. Faça sua primeira consulta
 
-### 4. Consulte e repita
+Copie este comando inteiro. A parte entre aspas é a consulta em SQL que pede data, valor de compra e valor de venda.
 
 ```sh
 docker compose --env-file .env.demo exec -T trino trino --user lakehouse_reader --output-format CSV --execute "SELECT datahoracotacao, cotacaocompra, cotacaovenda FROM lakehouse.silver_bcb.ptax ORDER BY datahoracotacao"
+```
+
+O terminal mostra as duas cotações fictícias abaixo.
+
+```text
+"2026-08-27 13:10:00.000","5.101","5.102"
+"2026-08-28 13:10:00.000","5.201","5.202"
+```
+
+<details>
+<summary>Exercício extra — Como saber se reexecutar duplica dados?</summary>
+
+Rode o Spark de novo com o mesmo arquivo.
+
+```sh
+docker compose --env-file .env.demo run --rm spark-ptax-pilot
+```
+
+Depois conte as linhas de cada tabela.
+
+```sh
 docker compose --env-file .env.demo exec -T trino trino --user lakehouse_reader --output-format CSV --execute "SELECT (SELECT count(*) FROM lakehouse.raw_bcb.ptax) AS raw_rows, (SELECT count(*) FROM lakehouse.silver_bcb.ptax) AS silver_rows"
 ```
 
-Com a amostra, a primeira consulta exibe as linhas de 27 e 28 de agosto de 2026, e a segunda retorna `"2","2"`. Repita o Spark sem alterar a entrada e consulte as contagens novamente para verificar o checkpoint. Para encerrar e preservar os dados, rode `docker compose --env-file .env.demo down`.
+O resultado esperado é `"2","2"`. O Spark guardou até onde processou e retomou desse ponto.
+
+</details>
+
+<details>
+<summary>Onde posso ver os arquivos no navegador?</summary>
+
+Abra o [console local do MinIO](http://127.0.0.1:9001). Entre com o usuário `ptax_demo` e com a senha que você colocou em `.env.demo`. Abra o espaço de armazenamento `eng-dev` e procure o arquivo em `landing/bcb_ptax/`. As tabelas gravadas pelo Spark ficam em `delta/raw/bcb/ptax/` e `delta/silver/bcb/ptax/`.
+
+</details>
+
+## 7. Encerre a demonstração
+
+Quando terminar, este comando para os serviços da demonstração e mantém os dados salvos. Para retomar, volte ao passo 4.
+
+```sh
+docker compose --env-file .env.demo down
+```
+
+## Se algo der errado
+
+| O que apareceu | O que verificar |
+| --- | --- |
+| `git` ou `docker` não é reconhecido | Confira a instalação, feche o terminal e abra de novo. |
+| O Docker não responde | Abra o Docker Desktop ou inicie o Docker Engine. Tente `docker info` antes de continuar. |
+| O arquivo `.env.demo` não foi encontrado | Confira se você está na pasta `lakehouse` e se salvou o arquivo com esse nome. |
+| A porta já está em uso | Confira se outro serviço usa as portas 8010, 8081, 9000 ou 9001. Para ver os contêineres ativos, use `docker ps`. Libere a porta antes de repetir o passo 4. |
+| Apareceu “Trino server is still initializing” | O serviço de consultas ainda está terminando de iniciar. Aguarde alguns segundos e repita o comando. |
+| A consulta diz que a tabela não existe | Confira se o Spark terminou e se o comando seguinte listou as tabelas Raw e Silver. Execute o passo que falhou antes de consultar de novo. |
+
+## Depois da primeira consulta
+
+Para testar com dados reais, rode o comando de leitura do passo 5 sem `--input-json /demo/ptax.json` e escolha datas de dias úteis diferentes da amostra. Em seguida, rode novamente o Spark e consulte a Silver. Se quiser agendar as etapas e acompanhar o estado de cada uma, siga a seção de Airflow abaixo.
 
 ## Orquestração com Airflow
 

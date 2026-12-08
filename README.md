@@ -1,64 +1,84 @@
 # Lakehouse Delta BR
 
-Plataforma de engenharia de dados que transforma respostas de fontes públicas em tabelas consultáveis por SQL. O projeto começou com a PTAX, a taxa de referência de câmbio do Banco Central do Brasil, e evoluiu para incorporar catálogos da Tabela FIPE e rankings de emplacamentos do Autoo.
+**Da cotação do dólar a uma tabela que você pode consultar.**
 
-**[Rode a demonstração da PTAX](docs/execucao-local.md)** · [Entenda a arquitetura](docs/arquitetura-spark-local.md) · [Suba a orquestração com Airflow](docs/execucao-local.md#orquestração-com-airflow) · [Explore a estratégia FIPE](docs/estrategia-fipe-incremental.md)
+Este é um projeto de engenharia de dados para quem quer entender como uma informação sai de uma fonte, passa por um processo de organização e fica disponível para análise. A demonstração usa duas cotações fictícias no formato da **PTAX**, uma taxa de câmbio de referência publicada pelo Banco Central do Brasil.
+
+Um lakehouse reúne o armazenamento de arquivos e a organização dos dados em tabelas. Neste projeto, você pode acompanhar esse caminho e consultar as duas cotações no seu computador. Também pode repetir o processamento e conferir o que mudou.
+
+**[Instale e faça sua primeira consulta](docs/execucao-local.md)** · [Veja o fluxo](#como-funciona) · [Explore a arquitetura técnica](docs/arquitetura-spark-local.md)
 
 ## Como funciona
 
+As setas contínuas mostram o caminho dos dados. As pontilhadas mostram quem agenda o trabalho ou fornece as regras.
+
 ```mermaid
-flowchart LR
-    A["BCB, FIPE e Autoo"] --> B["Python: extrair e validar"]
-    B --> C["Landing: arquivos locais"]
-    B --> D["MinIO: cópia dos arquivos originais"]
-    C --> E["Spark: processar arquivos novos"]
-    E --> F["MinIO + Delta Lake: Raw"]
-    F --> G["MinIO + Delta Lake: Silver"]
-    G --> H["Trino: consulta SQL"]
-    H <--> I["Hive Metastore: catálogo"]
-    J["Airflow"] -. agenda .-> B
-    J -. dispara .-> E
-    J -. aciona o registro .-> H
-    K["Controle de Cargas: cadastro de tabelas e regras"] -. parametriza .-> E
+flowchart TD
+    accTitle: Da cotação à consulta
+    accDescr: Python recebe a amostra, o Spark cria as tabelas Raw e Silver, o MinIO guarda os arquivos e o Trino permite consultar o resultado. Airflow e Controle de Cargas apoiam o processo.
+
+    origem["Origem · Duas cotações de exemplo"] --> coleta["1. Receber os dados<br/>Python guarda uma cópia no MinIO"]
+    coleta --> raw["2. Preservar os registros<br/>Spark grava a tabela Raw"]
+    raw --> silver["3. Preparar os dados<br/>Spark organiza a tabela Silver"]
+    silver --> consulta["4. Consultar<br/>Trino mostra as cotações"]
+
+    agenda["Airflow<br/>Agenda e acompanha o trabalho"] -.-> coleta
+    agenda -.-> raw
+    regras["Controle de Cargas<br/>Informa o que o Spark deve fazer"] -.-> raw
+
+    classDef input fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef process fill:#ecfdf5,stroke:#059669,color:#022c22
+    classDef output fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef support fill:#f3e8ff,stroke:#9333ea,color:#3b0764
+    class origem,coleta input
+    class raw,silver process
+    class consulta output
+    class agenda,regras support
 ```
 
-- **Coleta com rastreabilidade.** Cada fonte tem um módulo Python. A coleta valida a resposta, grava o arquivo na landing e publica uma cópia no MinIO com metadados, como o identificador da fonte e o checksum SHA-256.
-- **Processamento incremental.** O Spark usa checkpoints, registros do progresso de cada carga. A Raw preserva o conteúdo da origem e anexa metadados de ingestão. A Silver remove duplicatas pela chave de negócio e atualiza ou insere registros com `MERGE`. As duas camadas usam o formato Delta Lake.
-- **Regras declaradas por tabela.** O Controle de Cargas é uma API com PostgreSQL que registra quais tabelas estão ativas, seus formatos, caminhos e chaves. O banco `load_control` usa `objects` para cadastrar os dados e `instances` para configurar as camadas Raw e Silver. O mesmo executor Spark usa esse cadastro para processar fontes diferentes.
-- **Orquestração e consumo.** O Airflow agenda as coletas e o processamento. Após o Spark concluir, um fluxo registra as tabelas no catálogo consultado pelo Trino. A separação permite investigar cada etapa de forma independente.
+<details>
+<summary>1. O que acontece quando o arquivo chega?</summary>
 
-## Demonstração
+O Python lê o arquivo, confere se os campos de data, compra e venda estão presentes e guarda uma cópia no MinIO. O MinIO é o espaço de armazenamento de arquivos do projeto.
 
-O [guia local](docs/execucao-local.md) usa Docker Compose e dois registros fictícios no formato da API do Banco Central. A execução percorre os módulos reais de coleta, publicação no MinIO, processamento Spark, registro e consulta. O resultado esperado é **duas linhas na Raw e duas na Silver**, inclusive após repetir o processamento sem arquivos novos. A primeira execução precisa de internet para baixar as imagens e as dependências.
+</details>
 
-```sql
-SELECT datahoracotacao, cotacaocompra, cotacaovenda
-FROM lakehouse.silver_bcb.ptax
-ORDER BY datahoracotacao;
-```
+<details>
+<summary>2. Para que serve a Raw?</summary>
 
-### Execução pelo Airflow
+A tabela **Raw** conserva os valores recebidos. Ela também registra de qual arquivo veio cada linha e quando entrou no sistema. Isso ajuda a conferir a origem dos dados se algo parecer errado.
 
-Em uma validação com Docker Desktop no Windows, o Airflow coletou cinco cotações reais da API pública do Banco Central, executou o Spark e acionou o registro no Trino. A consulta retornou cinco linhas na Raw e cinco na Silver. O [guia de orquestração](docs/execucao-local.md#orquestração-com-airflow) descreve como repetir o fluxo.
+</details>
 
-## Escopo
+<details>
+<summary>3. O que muda na Silver?</summary>
 
-| Fonte | Implementação |
-| --- | --- |
-| Banco Central | Coleta de cotações PTAX e fluxo completo até a Silver consultada pelo Trino. |
-| Tabela FIPE | Coleta incremental de referências, marcas, modelos, anos e preços, com retomada por cursor. O agendamento atual avança a busca de anos de carros sob limite de chamadas. |
-| Autoo | Coleta e publicação dos rankings de emplacamentos na landing. |
+A tabela **Silver** prepara os dados para consulta. Na PTAX, o Spark usa a data e a hora da cotação para identificar cada registro. Ele guarda o progresso do processamento. Se você rodar de novo com os mesmos arquivos, continuam existindo duas cotações.
 
-O projeto cobre a ingestão até a Silver e o acesso por SQL. A camada Gold, voltada a indicadores e aplicações consumidoras, faz parte da evolução planejada.
+</details>
 
-## Código e testes
+<details>
+<summary>4. Como vejo o resultado?</summary>
 
-| Local | Conteúdo |
-| --- | --- |
-| [airflow/dags](airflow/dags) | Fluxos agendados, chamados de DAGs no Airflow. |
-| [src/ingestion](src/ingestion) | Coleta Python, publicação no MinIO e processamento Spark. |
-| [src/load_control_api](src/load_control_api) | API do cadastro de tabelas e regras. |
-| [docker](docker) | Imagens, configuração do catálogo e migrações. |
-| [demo](demo) e [tests](tests) | Amostra de PTAX, cadastro de demonstração e testes automatizados. |
+O **Trino** consulta as tabelas usando SQL, a linguagem usada para pedir informações a uma tabela. No guia você copia uma consulta pronta e vê as datas e os valores de compra e venda.
 
-Os [comandos de teste](docs/execucao-local.md#testes) cobrem o código Python e as transformações FIPE com dados de exemplo.
+</details>
+
+## Experimente na sua máquina
+
+O primeiro exercício usa **Git**, para baixar o projeto, e **Docker**, para rodar os serviços. Você inicia cada etapa pelo terminal com uma amostra que já acompanha o código. Dá para fazer o exercício sem conta em um provedor de dados ou configuração do Airflow.
+
+O guia mostra onde digitar os comandos, como criar a configuração local, o que esperar em cada etapa e como parar os serviços quando terminar. [Começar pelo guia de instalação](docs/execucao-local.md)
+
+| Data da cotação fictícia | Compra | Venda |
+| --- | ---: | ---: |
+| 27/08/2026 | 5,101 | 5,102 |
+| 28/08/2026 | 5,201 | 5,202 |
+
+## O que você pode explorar depois
+
+- **Receber dados de verdade.** A coleta da PTAX pode consultar a fonte pública do Banco Central. O projeto também tem uma coleta de catálogos da FIPE e outra de rankings de emplacamentos do Autoo. [Entenda a coleta da FIPE](docs/estrategia-fipe-incremental.md)
+- **Automatizar o trabalho.** O Airflow permite agendar as etapas e acompanhar o resultado de cada uma. Em um teste no Windows, ele coletou cinco cotações do Banco Central, acionou o Spark e publicou as tabelas para consulta no Trino. [Guia do Airflow](docs/execucao-local.md#orquestração-com-airflow)
+- **Ler o código.** Comece pelas [fontes de dados](src/ingestion/sources), veja os [fluxos do Airflow](airflow/dags) ou explore o [cadastro de cargas](src/load_control_api). A [arquitetura](docs/arquitetura-spark-local.md) explica como as partes se conectam.
+
+O projeto já permite consultar os dados na Silver. A camada **Gold**, pensada para indicadores e painéis prontos para o uso, é uma próxima etapa.
