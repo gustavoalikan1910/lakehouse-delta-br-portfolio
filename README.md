@@ -10,11 +10,21 @@ Um lakehouse reúne o armazenamento de arquivos e a organização dos dados em t
 
 ## Como funciona
 
-Siga as setas para ver como a cotação chega à Raw, é preparada na Silver e fica disponível para consulta.
-
-![Fluxo da PTAX. O Python recebe a cotação, o Spark grava as tabelas Raw e Silver no MinIO e o Trino consulta o resultado.](docs/fluxo-ptax-diagram-maker.png)
-
-[Fonte editável do diagrama em Mermaid](docs/fluxo-ptax.mmd)
+```mermaid
+flowchart LR
+    A["BCB, FIPE e Autoo"] --> B["Python: extrair e validar"]
+    B --> C["Landing: arquivos locais"]
+    B --> D["MinIO: cópia dos arquivos originais"]
+    C --> E["Spark: processar arquivos novos"]
+    E --> F["MinIO + Delta Lake: Raw"]
+    F --> G["MinIO + Delta Lake: Silver"]
+    G --> H["Trino: consulta SQL"]
+    H <--> I["Hive Metastore: catálogo"]
+    J["Airflow"] -. agenda .-> B
+    J -. dispara .-> E
+    J -. aciona o registro .-> H
+    K["Controle de Cargas: cadastro de tabelas e regras"] -. parametriza .-> E
+```
 
 <details>
 <summary>1. O que acontece quando o arquivo chega?</summary>
